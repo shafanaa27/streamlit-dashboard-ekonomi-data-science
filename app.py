@@ -2,9 +2,6 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 import textwrap
-from sklearn.preprocessing import StandardScaler
-from sklearn.cluster import KMeans
-from sklearn.metrics import silhouette_score 
 
 #halaman
 st.set_page_config(
@@ -82,7 +79,7 @@ INTERACTIVE DASHBOARD
 ECONOMIC & INDUSTRIAL ANALYSIS
 </h1>
 <p style="color: #E3EDF8; font-size: 16px; margin: 5px 0 0 0;">
-Analisis dan Pemetaan Karakteristik Industri Kecil Menengah Kota Salatiga Tahun 2021–2026
+Analisis Karakteristik Industri Kecil Menengah Kota Salatiga Tahun 2021–2026
 </p>
 </div>
 """
@@ -274,66 +271,243 @@ elif halaman == "Exploratory Data Analysis":
         hide_index=True
     )
 
-#bagian k-means cluster 
+
+# bagian k-means cluster
 elif halaman == "K-Means Clustering":
 
     st.subheader("Hasil K-Means Clustering")
-
     st.caption(
-        "Hasil pengelompokan karakteristik IKM "
-        "Kota Salatiga Tahun 2021–2026"
+        f"Pengelompokan karakteristik IKM Kota Salatiga Tahun {tahun}"
     )
 
-    #filter berdasarkan tahun
+    # membuat label cluster yang mudah dipahami
+    cluster_ids = sorted(
+        df_cluster["Cluster"].dropna().unique()
+    )
+
+    cluster_labels = {
+        cluster: f"Cluster {i+1}"
+        for i, cluster in enumerate(cluster_ids)
+    }
+
+    # filter hasil clustering berdasarkan tahun
     data_cluster_tahun = df_cluster[
         df_cluster["Tahun"] == tahun
     ].copy()
 
-    #ringkasan hasil clustering
-    col1, col2, col3 = st.columns(3)
+    if data_cluster_tahun.empty:
+        st.warning("Data clustering untuk tahun ini tidak tersedia.")
 
-    with col1:
-        st.metric("Jumlah Cluster", 3)
+    else:
+        # mengubah nomor cluster menjadi nama cluster
+        data_cluster_tahun["Cluster"] = (
+            data_cluster_tahun["Cluster"].map(cluster_labels)
+        )
 
-    with col2:
-        st.metric(
+        # ringkasan hasil clustering
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Jumlah Cluster",
+            data_cluster_tahun["Cluster"].nunique()
+        )
+
+        col2.metric(
             "Jumlah Kecamatan",
             data_cluster_tahun["Kecamatan"].nunique()
         )
 
-    with col3:
-        st.metric(
+        col3.metric(
             "Jumlah Data",
             len(data_cluster_tahun)
         )
 
-    st.markdown("---")
+        st.markdown("---")
 
-    #visualisasi hasil clustering
-    st.markdown("### Visualisasi Hasil Clustering")
+        # visualisasi hasil clustering
+        st.markdown("### Visualisasi Hasil Clustering")
 
-    fig_cluster = px.scatter(
-        data_cluster_tahun,
-        x="Unit_Usaha",
-        y="Tenaga_Kerja",
-        color="Cluster",
-        hover_name="Kecamatan",
-        title="Pengelompokan IKM Berdasarkan Unit Usaha dan Tenaga Kerja",
-        template="plotly_white",
-        color_continuous_scale="Viridis"
-    )
+        fig_cluster = px.scatter(
+            data_cluster_tahun,
+            x="Unit_Usaha",
+            y="Tenaga_Kerja",
+            color="Cluster",
+            hover_name="Kecamatan",
+            hover_data=["Investasi (juta rupiah)"],
+            title="Pengelompokan IKM Berdasarkan Unit Usaha dan Tenaga Kerja",
+            template="plotly_white",
+            color_discrete_sequence=px.colors.qualitative.Set2
+        )
 
-    st.plotly_chart(
-        fig_cluster,
-        use_container_width=True
-    )
+        fig_cluster.update_traces(
+            marker=dict(size=13, line=dict(width=1, color="white"))
+        )
 
-    #tabel hasil clustering
-    st.markdown("---")
-    st.markdown("### Tabel Hasil Pengelompokan")
+        fig_cluster.update_layout(
+            legend_title_text="Kelompok IKM",
+            xaxis_title="Jumlah Unit Usaha",
+            yaxis_title="Jumlah Tenaga Kerja"
+        )
 
-    st.dataframe(
-        data_cluster_tahun,
-        use_container_width=True,
-        hide_index=True
-    )
+        st.plotly_chart(
+            fig_cluster,
+            use_container_width=True
+        )
+
+        st.markdown("---")
+
+        # karakteristik setiap cluster
+        st.markdown("### Karakteristik Setiap Cluster")
+
+        profil_cluster = data_cluster_tahun.groupby("Cluster").agg(
+            Jumlah_Kecamatan=("Kecamatan", "nunique"),
+            Rata_Rata_Unit_Usaha=("Unit_Usaha", "mean"),
+            Rata_Rata_Tenaga_Kerja=("Tenaga_Kerja", "mean"),
+            Rata_Rata_Investasi=("Investasi (juta rupiah)", "mean")
+        ).reset_index()
+
+        profil_cluster.columns = [
+            "Cluster",
+            "Jumlah Kecamatan",
+            "Rata-rata Unit Usaha",
+            "Rata-rata Tenaga Kerja",
+            "Rata-rata Investasi (juta rupiah)"
+        ]
+
+        st.dataframe(
+            profil_cluster.round(2),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.caption(
+            "Tabel menunjukkan rata-rata karakteristik data pada "
+            "masing-masing cluster untuk tahun yang dipilih."
+        )
+
+        st.markdown("---")
+
+        
+        # interpretasi dan kesimpulan setiap cluster
+        st.markdown("---")
+        st.markdown("### Kesimpulan Karakteristik Setiap Cluster")
+
+        st.caption(
+            "Kesimpulan dibuat berdasarkan perbandingan rata-rata "
+            "unit usaha, tenaga kerja, dan investasi setiap cluster "
+            "terhadap rata-rata seluruh data periode 2021–2026."
+        )
+
+        fitur = [
+            "Unit_Usaha",
+            "Tenaga_Kerja",
+            "Investasi (juta rupiah)"
+        ]
+
+        profil_semua = df_cluster.copy()
+
+        profil_semua["Cluster"] = (
+            profil_semua["Cluster"].map(cluster_labels)
+        )
+
+        rata_cluster = profil_semua.groupby("Cluster")[fitur].mean()
+        rata_umum = profil_semua[fitur].mean()
+
+        for nama_cluster, baris in rata_cluster.iterrows():
+
+            unit_tinggi = (
+                baris["Unit_Usaha"] >= rata_umum["Unit_Usaha"]
+            )
+
+            tenaga_tinggi = (
+                baris["Tenaga_Kerja"] >= rata_umum["Tenaga_Kerja"]
+            )
+
+            investasi_tinggi = (
+                baris["Investasi (juta rupiah)"]
+                >= rata_umum["Investasi (juta rupiah)"]
+            )
+
+            # kesimpulan berdasarkan karakteristik cluster
+            if unit_tinggi and not tenaga_tinggi and investasi_tinggi:
+                kesimpulan = (
+                    "Kelompok IKM dengan jumlah unit usaha dan nilai "
+                    "investasi relatif tinggi, tetapi jumlah tenaga "
+                    "kerja relatif rendah."
+                )
+
+            elif unit_tinggi and not tenaga_tinggi and not investasi_tinggi:
+                kesimpulan = (
+                    "Kelompok IKM dengan jumlah unit usaha relatif "
+                    "tinggi, tetapi jumlah tenaga kerja dan nilai "
+                    "investasi relatif rendah."
+                )
+
+            elif not unit_tinggi and tenaga_tinggi and not investasi_tinggi:
+                kesimpulan = (
+                    "Kelompok IKM dengan jumlah unit usaha relatif "
+                    "rendah, tetapi jumlah tenaga kerja relatif tinggi "
+                    "dan nilai investasi relatif rendah."
+                )
+
+            else:
+                kesimpulan = (
+                    f"Kelompok IKM dengan jumlah unit usaha "
+                    f"{'relatif tinggi' if unit_tinggi else 'relatif rendah'}, "
+                    f"jumlah tenaga kerja "
+                    f"{'relatif tinggi' if tenaga_tinggi else 'relatif rendah'}, "
+                    f"dan nilai investasi "
+                    f"{'relatif tinggi' if investasi_tinggi else 'relatif rendah'}."
+                )
+
+            with st.container(border=True):
+
+                st.markdown(f"#### {nama_cluster}")
+
+                st.write(kesimpulan)
+
+                st.caption(
+                    f"Rata-rata unit usaha: {baris['Unit_Usaha']:,.2f} | "
+                    f"Rata-rata tenaga kerja: {baris['Tenaga_Kerja']:,.2f} | "
+                    f"Rata-rata investasi: "
+                    f"{baris['Investasi (juta rupiah)']:,.2f} juta rupiah"
+                )
+
+        st.info(
+            "Interpretasi ini menunjukkan perbedaan karakteristik "
+            "antar kelompok IKM berdasarkan hasil K-Means Clustering. "
+            "Cluster bukan merupakan peringkat baik atau buruk."
+        )
+
+        # persebaran cluster berdasarkan kecamatan
+        st.markdown("---")
+        st.markdown("### Distribusi Cluster Berdasarkan Kecamatan")
+
+        st.caption(
+            f"Menunjukkan kelompok IKM pada masing-masing kecamatan "
+            f"Kota Salatiga tahun {tahun}."
+        )
+
+        distribusi_cluster = pd.crosstab(
+            data_cluster_tahun["Kecamatan"],
+            data_cluster_tahun["Cluster"]
+        )
+
+        st.dataframe(
+            distribusi_cluster,
+            use_container_width=True
+        )
+
+        st.write(
+            "Tabel ini membantu melihat kecamatan yang termasuk "
+            "dalam masing-masing kelompok karakteristik IKM."
+        )
+
+        # tabel hasil clustering
+        st.markdown("### Tabel Hasil Pengelompokan IKM")
+
+        st.dataframe(
+            data_cluster_tahun,
+            use_container_width=True,
+            hide_index=True
+        )
